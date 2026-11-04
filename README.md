@@ -51,8 +51,9 @@ the first build takes 15-30 minutes. Native mods run with your user's rights, so
 600 lines in [`mixins/sunset/`](mixins/sunset).
 
 - **From GitHub:** in the launcher, Mods → *Add from GitHub* →
-  `https://github.com/<this repository>`, then *Build*.
-- **From a release:** download `sunset-0.1.0.hnmod`, put it in the instance's `horizon-native-mods` folder, and
+  `https://github.com/WitherBlitz/Sunset`, then *Build*.
+- **From a release:** download `sunset-0.1.0.hnmod` from
+  [Releases](https://github.com/WitherBlitz/Sunset/releases), put it in the instance's `horizon-native-mods` folder, and
   build.
 - **From the command line:**
   ```powershell
