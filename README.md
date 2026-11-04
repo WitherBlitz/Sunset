@@ -1,0 +1,113 @@
+# Sunset
+
+**A performance mod for [Horizon](https://github.com/horizon-rust/horizon)**, the Rust rewrite of Minecraft: Java
+Edition 26.3. Sunset smooths out Horizon's frame times on laptops and integrated GPUs by keeping chunk loading out
+of the way of rendering. It also takes ideas (no code) from Java's optimization mods (Sodium, Dynamic FPS, More
+Culling, ServerCore) and writes them in Rust for Horizon's engine.
+
+On a Core Ultra 7 155U laptop with Intel integrated graphics, measured with Horizon's own benchmark over three
+interleaved rounds ([docs/benchmarks.md](docs/benchmarks.md)):
+
+| | Stock Horizon | With Sunset | |
+|---|---|---|---|
+| Average FPS | 156 | 174 | **+11%** |
+| 1% low | 64 | 115 | **+79%** |
+| 0.1% low | 35 | 94 | **+170%** |
+| Frames of 50 ms or more, per run | 2.7 | 0 | |
+| Slowest frame (village, forest, mountain) | 29-33 ms | 8-11 ms | |
+
+The average barely moves; the stutters go away.
+
+## What it does
+
+**Chunk workers behind the render thread (Windows).** Horizon runs world generation, lighting and meshing on one
+pool of workers, one per CPU thread. On Linux and macOS it puts them behind the render thread; on Windows that step
+does nothing, so all 13 workers compete at normal priority with the graphics driver's own threads, and the render
+thread then waits 70-300 ms in `Queue::submit` for a driver that can't get a core. Sunset sets Horizon's helper
+threads to below-normal priority as they start. This one change took the 0.1% low from 35 to 88 FPS.
+
+**Adaptive chunk-worker governor** (the idea behind Sodium's chunk-build budget and ServerCore's load-based
+throttling). While you're in a world with no screen open, Sunset limits how many workers may *start* new jobs.
+It starts at half, cuts the limit by a quarter when a frame stutters, and adds one worker back for every 4 seconds
+of smooth frames. No job is dropped or reordered; running jobs are never interrupted. In menus, the pause screen
+and while a world loads, every worker runs. On a 15 W chip whose CPU and GPU share one power and memory budget,
+fewer cores meshing at once leaves more for the GPU. Modes: `auto` (default), `off`, or a fixed worker count.
+
+**Background FPS** (the idea of Dynamic FPS). 30 FPS when the window is unfocused with a world open, 5 FPS when
+minimised, instead of drawing at full speed for nobody. Horizon keeps the lower of every limit, and benchmarks and
+`horizon-ctl` runs are left alone.
+
+**Culling preset** (the ideas of More Culling and Enhanced Block Entities; off by default). Switches on Horizon's
+own solid leaf culling and block-entity caches, which Horizon leaves off to match vanilla's look exactly. It made no
+measurable difference in the benchmark scenes, so it's opt-in. Turning it off gives your own values back.
+
+[docs/ideas.md](docs/ideas.md) lists every Java optimization mod considered, what Horizon already does (most of
+Sodium's renderer is already in it), and why the rest is left for later.
+
+## Install
+
+Sunset is a native mod: the Horizon launcher compiles it into the game. It needs launcher 0.2.37 or later, and
+the first build takes 15-30 minutes. Native mods run with your user's rights, so read the source first. It's about
+600 lines in [`mixins/sunset/`](mixins/sunset).
+
+- **From GitHub:** in the launcher, Mods → *Add from GitHub* →
+  `https://github.com/<this repository>`, then *Build*.
+- **From a release:** download `sunset-0.1.0.hnmod`, put it in the instance's `horizon-native-mods` folder, and
+  build.
+- **From the command line:**
+  ```powershell
+  horizon-launcher native-build path\to\Sunset\mixins\sunset --instance <instance> --trust-native-code
+  ```
+
+Sunset 0.1.0 pins **Horizon Nightly 2026-11-03 (`2944480`)**. It hooks two engine functions that aren't official
+hook points (the worker pool's job choice and `behind_server`), so each new Nightly needs its pin checked. The
+launcher says so if they no longer match.
+
+## Settings
+
+Options → Mods → Sunset → Settings, or in chat:
+
+| Command | |
+|---|---|
+| `/sunset` | Status: active and held-back workers, stutter cuts, FPS, settings |
+| `/sunset governor auto\|off\|<N>` | The worker governor |
+| `/sunset bgfps <N\|off>` | FPS cap in the background (default 30) |
+| `/sunset minfps <N\|off>` | FPS cap when minimised (default 5) |
+| `/sunset culling on\|off` | The culling preset (default off) |
+| `/sunset reset` | Defaults |
+
+Turning Sunset off in Options → Mods turns off everything except the helper-thread priority, which is set when
+each thread starts.
+
+## How it works
+
+Native mods are [horizon-mixins](https://github.com/horizon-rust/horizon-mixins) bundles: TOML that injects small
+Rust helpers into named functions of Horizon's source before it's compiled.
+
+| File | Injected into | Does |
+|---|---|---|
+| `pool.rs` | module `horizon_threads::sunset_pool` | The worker cap, the gate, the Windows priority call |
+| `gate.rs` | HEAD of `horizon_threads::jobs::choose` | A worker over the cap waits here before choosing a job |
+| `behind.rs` | HEAD of `horizon_threads::behind_server` | Helper threads go to below-normal priority on Windows |
+| `runtime.rs` | module `game::sunset` | Settings, the governor (AIMD), background FPS; also the Cargo library for tests |
+| `frame.rs` | HEAD of `native_frame` | Once a frame: frame time to the governor, cap to the pool, culling preset |
+| `framerate.rs` | HEAD of `native_framerate_limit` | Background FPS |
+| `list.rs`, `settings.rs`, `click.rs`, `command.rs` | Options → Mods, settings page, `/sunset` | UI |
+
+Settings live in memory and are only written when you change them. Horizon's `native_setting` reads a file on every
+call, so a mod that reads it every frame does disk I/O every frame.
+
+## Develop
+
+```powershell
+cargo test   # the governor, settings, commands and the pool gate, without a game
+powershell -ExecutionPolicy Bypass -File tools\package.ps1   # target\sunset-<version>.hnmod
+```
+
+On Windows without Visual Studio, use the launcher's own GNU toolchain
+(`%APPDATA%\horizon-launcher\rust\1.99.1-x86_64-pc-windows-gnu`, with its `bin` and `mingw64\bin` on `PATH`).
+
+## License
+
+MIT. Sunset contains no Minecraft code or assets and no code from any Java mod: only ideas, described in
+[docs/ideas.md](docs/ideas.md). Horizon is an unofficial fan project, not affiliated with Mojang or Microsoft.

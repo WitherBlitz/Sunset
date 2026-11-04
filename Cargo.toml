@@ -1,0 +1,19 @@
+[package]
+name = "sunset"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Sunset: a performance mod for Horizon (Minecraft Java Edition 26.3 in Rust)."
+
+# The logic the bundle adds to the game, tested without a game: the same files
+# the mixin manifest points at.
+[lib]
+path = "mixins/sunset/runtime.rs"
+
+[[test]]
+name = "pool"
+path = "tests/pool.rs"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }
