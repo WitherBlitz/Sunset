@@ -42,19 +42,7 @@ fn sunset_command(game: &mut crate::game::Game<'_>, command: &str, ran: &mut boo
                 s::on_off(st.leaves),
                 s::on_off(st.culling)
             ));
-            let greedy = horizon_client::mesher::sunset_greedy::enabled();
-            let mut third = format!("Greedy meshing {}", s::on_off(greedy));
-            let (quads_in, quads_out) = horizon_client::mesher::sunset_greedy::totals();
-            if quads_in > 0 {
-                let saved = 100.0 * (1.0 - quads_out as f64 / quads_in as f64);
-                third.push_str(&format!(
-                    ": {quads_in} block faces drawn as {quads_out} ({saved:.0}% fewer)"
-                ));
-            }
-            if greedy != st.greedy {
-                third.push_str(&format!(" | {} after a restart", s::on_off(st.greedy)));
-            }
-            vec![first, second, third]
+            vec![first, second]
         }
         s::Cmd::Help => s::HELP.iter().map(|line| line.to_string()).collect(),
         s::Cmd::Governor(mode) => {
@@ -72,13 +60,6 @@ fn sunset_command(game: &mut crate::game::Game<'_>, command: &str, ran: &mut boo
         s::Cmd::Culling(on) => {
             st.culling = on;
             vec![format!("Sunset block-entity caches: {}", s::on_off(on))]
-        }
-        s::Cmd::Greedy(on) => {
-            st.greedy = on;
-            vec![format!(
-                "Sunset greedy meshing: {} (from the next start)",
-                s::on_off(on)
-            )]
         }
         s::Cmd::Leaves(on) => {
             st.leaves = on;

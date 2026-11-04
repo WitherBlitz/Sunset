@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::time::Instant;
 
 pub const ID: &str = "sunset";
-pub const VERSION: &str = "0.3.0";
+pub const VERSION: &str = "0.3.1";
 
 // ── Settings ─────────────────────────────────────────────────────────────────
 
@@ -23,7 +23,6 @@ pub const KEY_BACKGROUND_FPS: &str = "background_fps";
 pub const KEY_MINIMIZED_FPS: &str = "minimized_fps";
 pub const KEY_CULLING: &str = "culling";
 pub const KEY_LEAVES: &str = "leaves";
-pub const KEY_GREEDY: &str = "greedy";
 
 /// How many pool workers may take chunk jobs while the player is in a world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,8 +81,6 @@ pub struct Settings {
     /// Hollow leaf culling, across section borders too: Horizon's `hollow` mode while
     /// the player's own leaf culling is off.
     pub leaves: bool,
-    /// Greedy meshing (greedy.rs), chosen when the game starts.
-    pub greedy: bool,
 }
 
 impl Default for Settings {
@@ -97,10 +94,6 @@ impl Default for Settings {
             culling: false,
             // Off: it thins tree canopies visibly, and measured no faster.
             leaves: false,
-            // Off: on Horizon builds with the compact quad layout (Sunset 0.3's base), that
-            // layout already takes the GPU time greedy meshing saved, and greedy mode turns it
-            // off; both measured the same (docs/benchmarks.md).
-            greedy: false,
         }
     }
 }
@@ -150,13 +143,10 @@ impl Settings {
             leaves: get(KEY_LEAVES)
                 .and_then(|v| parse_bool(&v))
                 .unwrap_or(d.leaves),
-            greedy: get(KEY_GREEDY)
-                .and_then(|v| parse_bool(&v))
-                .unwrap_or(d.greedy),
         }
     }
     /// Every setting as (key, value), to save.
-    pub fn entries(&self) -> [(&'static str, String); 6] {
+    pub fn entries(&self) -> [(&'static str, String); 5] {
         let on = |b: bool| if b { "on" } else { "off" }.to_string();
         [
             (KEY_GOVERNOR, self.governor.as_setting()),
@@ -164,7 +154,6 @@ impl Settings {
             (KEY_MINIMIZED_FPS, self.minimized_fps.to_string()),
             (KEY_CULLING, on(self.culling)),
             (KEY_LEAVES, on(self.leaves)),
-            (KEY_GREEDY, on(self.greedy)),
         ]
     }
 }
@@ -408,7 +397,6 @@ pub enum Cmd {
     MinimizedFps(u32),
     Culling(bool),
     Leaves(bool),
-    Greedy(bool),
     Reset,
     Error(String),
 }
@@ -435,20 +423,16 @@ pub fn parse_cmd(rest: &str) -> Cmd {
         ["leaves", v] => parse_bool(v)
             .map(Cmd::Leaves)
             .unwrap_or_else(|| Cmd::Error("leaves takes on or off".into())),
-        ["greedy", v] => parse_bool(v)
-            .map(Cmd::Greedy)
-            .unwrap_or_else(|| Cmd::Error("greedy takes on or off".into())),
         _ => Cmd::Error("unknown command: /sunset help".into()),
     }
 }
 
-pub const HELP: [&str; 9] = [
+pub const HELP: [&str; 8] = [
     "Sunset commands:",
     "  /sunset                     status: workers, stutters, settings",
     "  /sunset governor <auto|off|N>  chunk workers while you play",
     "  /sunset bgfps <N|off>       FPS cap when the window is in the background",
     "  /sunset minfps <N|off>      FPS cap when the window is minimised",
-    "  /sunset greedy <on|off>     greedy meshing (from the next start)",
     "  /sunset leaves <on|off>     hollow leaf culling, across section borders too",
     "  /sunset culling <on|off>    Horizon's block-entity caches",
     "  /sunset reset               defaults",
@@ -561,7 +545,6 @@ mod tests {
             minimized_fps: 0,
             culling: true,
             leaves: true,
-            greedy: false,
         };
         let entries = s.entries();
         let read = Settings::read(|k| entries.iter().find(|(e, _)| *e == k).map(|(_, v)| v.clone()));
@@ -579,7 +562,6 @@ mod tests {
         assert_eq!(parse_cmd(" minfps 2"), Cmd::MinimizedFps(2));
         assert_eq!(parse_cmd(" culling off"), Cmd::Culling(false));
         assert_eq!(parse_cmd(" leaves on"), Cmd::Leaves(true));
-        assert_eq!(parse_cmd(" greedy off"), Cmd::Greedy(false));
         assert!(matches!(parse_cmd(" governor 0"), Cmd::Error(_)));
         assert!(matches!(parse_cmd(" bgfps 999"), Cmd::Error(_)));
     }

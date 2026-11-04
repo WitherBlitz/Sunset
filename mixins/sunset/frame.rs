@@ -16,11 +16,6 @@ fn sunset_frame(game: &mut crate::game::Game<'_>, elapsed: std::time::Duration) 
             st.settings = read;
             st.loaded = true;
         });
-        // Greedy mode for the whole run, before any world's sections are meshed: off under a
-        // shader pack, whose shaders may not wrap UVs.
-        horizon_client::mesher::sunset_greedy::choose_mode(
-            on && read.greedy && game.settings.horizon.shader_pack.is_empty(),
-        );
     }
     let settings = s::settings();
     let mut changed = false;

@@ -34,11 +34,11 @@ every run, the second round in reverse order. Mean ± standard deviation over th
   average on `main`: terrain GPU time 3.4-4.4 ms per frame, against 4.7-6.6 ms on Nightly 11-03.
 - On `main`, greedy meshing (C) draws with the same GPU time as without it (D): the compact layout already removed
   that cost, and greedy mode turns the layout off, because a merged quad's UVs need a different fixed-point step than
-  the layout's records hold. So it is off by default in 0.3.
+  the layout's records hold. 0.3.0 left it off by default; 0.3.1 removes it. D is what 0.3.1 runs.
 - Sunset's thread work (D against B): 1% lows +67%, 0.1% lows +173%, no frames of 50 ms or more.
 - Against the stock Nightly (D against S): average +35%, 1% lows +139%, 0.1% lows +225%.
 
-### Greedy meshing on Nightly 11-03
+### Greedy meshing on Nightly 11-03 (removed in 0.3.1)
 
 Before the compact layout, greedy meshing was a large win. Two interleaved rounds, 2-minute cool-downs:
 

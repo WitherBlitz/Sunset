@@ -20,7 +20,7 @@ The mods are Modrinth's most-downloaded `optimization` mods (November 2026).
 | **Entity Culling** | Don't draw entities and block entities hidden behind walls | Yes, **off by default** (`entityCulling`); it builds an entity's geometry before deciding | Not in the preset: no gain measured in the benchmark scenes |
 | **More Culling** | Leaf culling: skip leaf faces nobody can see | Yes, **off by default** (`leafCulling`); `hollow` stops at section borders | Opt-in **leaf culling across sections**: visibly thinner canopies, no measured gain |
 | **Enhanced Block Entities** | Draw static chests, signs, beds and banners as cached geometry, not per frame | Yes, **6 of 7 caches off by default** (`blockEntityCache*`) | Opt-in **block-entity caches** |
-| Greedy meshing (Minecraft clones, voxel engines) | Merge coplanar faces that look the same into larger quads | No | Opt-in **greedy meshing**: forest GPU 7.9 → 4.2 ms on Nightly 11-03; matched by Horizon's own compact quads on `main` |
+| Greedy meshing (Minecraft clones, voxel engines) | Merge coplanar faces that look the same into larger quads | No | Tried in 0.2-0.3.0 (forest GPU 7.9 → 4.2 ms on Nightly 11-03), **removed in 0.3.1**: Horizon's own compact quads save the same on `main` |
 | **ImmediatelyFast** | Batch the HUD and text instead of drawing piece by piece | Mostly: one HUD batch per frame, rebuilt every frame | n/a: the HUD costs about 0.03 ms of GPU here |
 | **Particle Core** | Frustum-cull particles | Not in this Nightly (newer Nightlies add `particleCulling`) | Later |
 | **Sodium Extra** | Switches for fog, sky, animations, particles | Yes (`horizon-graphics.txt`) | n/a |
@@ -67,7 +67,8 @@ Sunset 0.2 added greedy meshing (merging block faces that draw the same pixels).
 time from 7.9 to 4.2 ms per frame. The next day Horizon itself gained a compact quad layout (`mesher/packed.rs`:
 one 24-byte record per whole block face instead of four vertices), which saves the same GPU time. The two can't run
 together without changing Horizon's terrain shader: a merged face's UVs count blocks, past what the layout's
-records hold. On Horizon `main` they measured the same, so Sunset 0.3 leaves greedy meshing off by default.
+records hold. On Horizon `main` they measured the same, so Sunset 0.3.0 left greedy meshing off by default and
+0.3.1 removes it.
 
 ## What the profile said
 

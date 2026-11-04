@@ -1,6 +1,6 @@
 [package]
 name = "sunset"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -14,10 +14,6 @@ path = "mixins/sunset/runtime.rs"
 [[test]]
 name = "pool"
 path = "tests/pool.rs"
-
-[[test]]
-name = "greedy"
-path = "tests/greedy.rs"
 
 [[test]]
 name = "leaves"
