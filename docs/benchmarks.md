@@ -15,9 +15,89 @@ game's own slow-frame log (`HORIZON_SPIKES=20`) recorded at 50 ms or more.
 | OS | Windows 11 (26200), on AC power |
 | Window | 1600x900 at 125% scaling: the game draws 2000x1125 |
 | Settings | the player's own: render distance 12, Fancy, everything else default |
-| Horizon | Nightly 2026-11-03 (`2944480`). Stock is the Nightly's own release build; Sunset is the launcher's native build of the same commit (`performance` profile) |
+| Horizon | Nightly 2026-11-03 (`2944480`) and `main` at `f40d4df` (2026-11-04, with the compact quad layout). Stock is the Nightly's own release build; `main` was built with the `fast` profile; Sunset is the launcher's native build (`performance` profile) |
 
-## Sunset against stock
+## Sunset 0.3 (the final comparison)
+
+Five builds, two rounds on a quiet machine (nothing else above 1.3% CPU, the GPU idle), a 50-second cool-down before
+every run, the second round in reverse order. Mean ± standard deviation over the rounds, all four scenes.
+
+| | Avg FPS | 1% low | 0.1% low | Frames ≥ 50 ms per run |
+|---|---|---|---|---|
+| S. Stock Nightly 11-03 | 170 ± 27 | 59 ± 23 | 34 ± 12 | 2.5 |
+| A. Sunset 0.2 on Nightly 11-03 (greedy meshing on) | 192 ± 15 | 129 ± 7 | 114 ± 6 | 0 |
+| B. Horizon `main` (compact quads), no mod | 239 ± 20 | 85 ± 18 | 40 ± 11 | 0.5 |
+| C. Sunset 0.3 on `main`, greedy meshing on | 227 ± 23 | 134 ± 24 | 103 ± 42 | 0.5 |
+| **D. Sunset 0.3 on `main`, defaults** | **229 ± 22** | **142 ± 13** | **109 ± 29** | **0** |
+
+- Horizon's compact quad layout (one 24-byte record per whole block face, `mesher/packed.rs`) is what raises the
+  average on `main`: terrain GPU time 3.4-4.4 ms per frame, against 4.7-6.6 ms on Nightly 11-03.
+- On `main`, greedy meshing (C) draws with the same GPU time as without it (D): the compact layout already removed
+  that cost, and greedy mode turns the layout off, because a merged quad's UVs need a different fixed-point step than
+  the layout's records hold. So it is off by default in 0.3.
+- Sunset's thread work (D against B): 1% lows +67%, 0.1% lows +173%, no frames of 50 ms or more.
+- Against the stock Nightly (D against S): average +35%, 1% lows +139%, 0.1% lows +225%.
+
+### Greedy meshing on Nightly 11-03
+
+Before the compact layout, greedy meshing was a large win. Two interleaved rounds, 2-minute cool-downs:
+
+| | Avg FPS | 1% low | 0.1% low | Forest GPU per frame |
+|---|---|---|---|---|
+| Stock | 146 | 60 | 32 | 7.9 ms |
+| Sunset 0.1 | 160 | 98 | 78 | 7.9 ms |
+| Sunset 0.2 with greedy meshing | 209 | 141 | 125 | 4.2 ms |
+
+Across the plains at spawn it merged 7% of block faces. Grass, dirt, sand and stone pick a random rotation per
+block, and merging two blocks with different rotations would change how they look, so they stay apart. In forests
+it merged far more: leaves have no random rotation and canopies are lit evenly. A pixel-by-pixel comparison of the
+same views with greedy meshing on and off differed by more than 32/255 on 0.007-0.04% of pixels, all on animated
+water (its texture had moved on a frame).
+
+### Leaf culling across sections
+
+Horizon's `hollow` mode, extended across section borders: 206 FPS on average against 209 without it (greedy meshing
+on in both), and tree canopies look visibly thinner. Off by default.
+
+## Where the time goes
+
+### CPU, by thread
+
+Each game thread's CPU time (Windows' own accounting, sampled every 2 seconds by its thread name) over the flights,
+averaged over the two rounds:
+
+| | Stock Nightly 11-03 | `main` + Sunset 0.3 |
+|---|---|---|
+| Chunk workers (generate, light, mesh) | 1.71 cores (72%) | 1.46 cores (63%) |
+| Render thread | 0.31 cores (13%) | 0.45 cores (20%) |
+| Server thread (single player) | 0.20 cores (8%) | 0.22 cores (9%) |
+| Graphics driver, OS | 0.05 cores | 0.07 cores |
+| Everything else (region writer, occlusion, chunk decoder...) | 0.06 cores | 0.07 cores |
+
+The render thread uses more with Sunset because it draws about 35% more frames.
+
+### GPU, by render pass
+
+Horizon's own pass timers (`gpu_pass.*` in the benchmark report), ms per frame, mean of the two rounds:
+
+| Scene | | Terrain, pass 1 | Terrain revealed by occlusion test, water | Screen effects | Hand, HUD, animated textures |
+|---|---|---|---|---|---|
+| Village | Stock | 3.81 | 0.92 | 0.24 | 0.03 |
+| | Sunset 0.3 | 2.36 | 0.91 | 0.25 | 0.12 |
+| Forest | Stock | 5.79 | 0.92 | 0.10 | 0.04 |
+| | Sunset 0.3 | 3.47 | 0.97 | 0 | 0.12 |
+| Ocean | Stock | 2.87 | 1.96 | 0 | 0.05 |
+| | Sunset 0.3 | 2.10 | 1.97 | 0 | 0.15 |
+| Mountain | Stock | 5.27 | 0.74 | 0 | 0.04 |
+| | Sunset 0.3 | 3.07 | 0.74 | 0 | 0.14 |
+
+### Render thread, one frame
+
+The forest scene on `main` + Sunset 0.3 with every frame's timed spans logged (`HORIZON_SPIKES=0`, 11,429 frames):
+1.02 ms building the frame (`renderer`), 0.12 ms encoding GPU commands (`encode`), 0.39 ms of other work, then 1.96 ms
+waiting for the GPU to free the next swapchain image (`r_acquire`). The CPU is nowhere near the limit.
+
+## Sunset 0.1 against stock
 
 Three rounds, each running stock, then Sunset with its governor and preset off, then Sunset. Every run started
 after a 2-minute cool-down. A 15 W laptop gets slower as it heats up, so running variants back to back (or one

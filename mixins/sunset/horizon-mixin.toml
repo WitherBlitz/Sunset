@@ -1,12 +1,12 @@
 [mod]
 id       = "sunset"
-version  = "0.1.0"
+version  = "0.3.0"
 priority = 100
 
-# Nightly 2026-11-03 (2944480). Sunset hooks two functions that aren't catalog
-# hook points (`jobs::choose`, `behind_server`), so it pins an exact commit.
+# Horizon main f40d4df (2026-11-04, with packed quads). Sunset hooks functions that aren't catalog
+# hook points (`jobs::choose`, `behind_server`, the mesher's), so it pins an exact commit.
 [compatibility]
-horizon_revision = "294448014fba585f8d5d09dd8886f482493b6417"
+horizon_revision = "f40d4df781963ed0a6e1e0fd41bf740f652e2e46"
 
 # ── Modules ──────────────────────────────────────────────────────────────────
 # Settings, the worker governor, background FPS: crate::game::sunset.
@@ -23,6 +23,76 @@ file       = "crates/horizon-threads/src/lib.rs"
 name       = "sunset_pool"
 source     = "pool.rs"
 visibility = "pub"
+
+# Greedy meshing: crate::mesher::sunset_greedy.
+[[module]]
+id         = "greedy"
+file       = "crates/horizon-client-render/src/mesher.rs"
+name       = "sunset_greedy"
+source     = "greedy.rs"
+visibility = "pub"
+
+# ── Greedy meshing ───────────────────────────────────────────────────────────
+[[injection]]
+id     = "greedy_sort"
+kind   = "HEAD"
+target = "horizon_client_render::mesher::SectionMesh::sort_solid"
+helper = "greedy_sort.rs"
+bindings = [
+  { name = "mesh", ty = "&mut SectionMesh", value = "&mut *self" },
+]
+
+# In greedy mode, section UVs at 2048 steps per unit so a merged face's UV can count
+# blocks: every finished section mesh, and the step its instance gives the shader.
+[[injection]]
+id     = "mesh_done"
+kind   = "RETURN"
+target = "horizon_client_render::mesher::Mesher<'_>::mesh_reusing"
+helper = "mesh_done.rs"
+bindings = [
+  { name = "mesh", ty = "SectionMesh", value = "$value" },
+]
+
+[[injection]]
+id     = "section_instance"
+kind   = "OVERWRITE"
+target = "horizon_client_render::gfx::section_instance"
+helper = "section_instance.rs"
+bindings = [
+  { name = "origin",     ty = "[f32; 3]", value = "origin"     },
+  { name = "fade",       ty = "u32",      value = "fade"       },
+  { name = "visibility", ty = "f32",      value = "visibility" },
+]
+
+# Hollow leaf culling across section borders: crate::mesher::sunset_leaves.
+[[module]]
+id         = "leaves"
+file       = "crates/horizon-client-render/src/mesher.rs"
+name       = "sunset_leaves"
+source     = "leaves.rs"
+visibility = "pub"
+
+# ── Leaf culling across section borders ──────────────────────────────────────
+[[injection]]
+id     = "mesh_region"
+kind   = "HEAD"
+target = "horizon_client_render::mesher::Mesher<'_>::mesh_reusing"
+helper = "mesh_region.rs"
+bindings = [
+  { name = "region", ty = "&[[Option<&Chunk>; 3]; 3]", value = "region" },
+  { name = "sy",     ty = "i32",                       value = "sy"     },
+]
+
+[[injection]]
+id     = "leaf_cell"
+kind   = "OVERWRITE"
+target = "horizon_client_render::mesher::leaf_culling::in_section"
+helper = "leaf_cell.rs"
+bindings = [
+  { name = "x", ty = "i32", value = "x" },
+  { name = "y", ty = "i32", value = "y" },
+  { name = "z", ty = "i32", value = "z" },
+]
 
 # ── The worker pool ──────────────────────────────────────────────────────────
 [[injection]]

@@ -1,6 +1,6 @@
 [package]
 name = "sunset"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -14,6 +14,14 @@ path = "mixins/sunset/runtime.rs"
 [[test]]
 name = "pool"
 path = "tests/pool.rs"
+
+[[test]]
+name = "greedy"
+path = "tests/greedy.rs"
+
+[[test]]
+name = "leaves"
+path = "tests/leaves.rs"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }

@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::time::Instant;
 
 pub const ID: &str = "sunset";
-pub const VERSION: &str = "0.1.0";
+pub const VERSION: &str = "0.3.0";
 
 // ── Settings ─────────────────────────────────────────────────────────────────
 
@@ -22,6 +22,8 @@ pub const KEY_GOVERNOR: &str = "governor";
 pub const KEY_BACKGROUND_FPS: &str = "background_fps";
 pub const KEY_MINIMIZED_FPS: &str = "minimized_fps";
 pub const KEY_CULLING: &str = "culling";
+pub const KEY_LEAVES: &str = "leaves";
+pub const KEY_GREEDY: &str = "greedy";
 
 /// How many pool workers may take chunk jobs while the player is in a world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,8 +77,13 @@ pub struct Settings {
     pub background_fps: u32,
     /// Frame-rate cap for a minimised window; 0 is no cap.
     pub minimized_fps: u32,
-    /// Switch on Horizon's own culling and block-entity caches.
+    /// Switch on Horizon's own block-entity caches.
     pub culling: bool,
+    /// Hollow leaf culling, across section borders too: Horizon's `hollow` mode while
+    /// the player's own leaf culling is off.
+    pub leaves: bool,
+    /// Greedy meshing (greedy.rs), chosen when the game starts.
+    pub greedy: bool,
 }
 
 impl Default for Settings {
@@ -85,9 +92,15 @@ impl Default for Settings {
             governor: GovernorMode::Auto,
             background_fps: 30,
             minimized_fps: 5,
-            // Off: it changes how leaves look, and three interleaved benchmark rounds
-            // on the reference laptop measured no gain from it (docs/benchmarks.md).
+            // Off: three interleaved benchmark rounds on the reference laptop measured no
+            // gain from the caches in scenes without many block entities (docs/benchmarks.md).
             culling: false,
+            // Off: it thins tree canopies visibly, and measured no faster.
+            leaves: false,
+            // Off: on Horizon builds with the compact quad layout (Sunset 0.3's base), that
+            // layout already takes the GPU time greedy meshing saved, and greedy mode turns it
+            // off; both measured the same (docs/benchmarks.md).
+            greedy: false,
         }
     }
 }
@@ -134,17 +147,30 @@ impl Settings {
             culling: get(KEY_CULLING)
                 .and_then(|v| parse_bool(&v))
                 .unwrap_or(d.culling),
+            leaves: get(KEY_LEAVES)
+                .and_then(|v| parse_bool(&v))
+                .unwrap_or(d.leaves),
+            greedy: get(KEY_GREEDY)
+                .and_then(|v| parse_bool(&v))
+                .unwrap_or(d.greedy),
         }
     }
     /// Every setting as (key, value), to save.
-    pub fn entries(&self) -> [(&'static str, String); 4] {
+    pub fn entries(&self) -> [(&'static str, String); 6] {
+        let on = |b: bool| if b { "on" } else { "off" }.to_string();
         [
             (KEY_GOVERNOR, self.governor.as_setting()),
             (KEY_BACKGROUND_FPS, self.background_fps.to_string()),
             (KEY_MINIMIZED_FPS, self.minimized_fps.to_string()),
-            (KEY_CULLING, if self.culling { "on" } else { "off" }.into()),
+            (KEY_CULLING, on(self.culling)),
+            (KEY_LEAVES, on(self.leaves)),
+            (KEY_GREEDY, on(self.greedy)),
         ]
     }
+}
+
+pub fn on_off(b: bool) -> &'static str {
+    if b { "On" } else { "Off" }
 }
 
 /// The settings page's next background-FPS choice.
@@ -313,13 +339,11 @@ impl Governor {
 
 // ── The culling preset ───────────────────────────────────────────────────────
 
-/// What the preset changes, as the player had it before, so turning it off
-/// gives the player's own values back. The preset is solid leaf culling and the
-/// block-entity caches (no cost where there is nothing to cache). It is opt-in.
+/// The block-entity caches as the player had them before the preset switched them on,
+/// so turning it off gives the player's own values back. Opt-in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct CullingBefore {
     pub saved: bool,
-    pub leaf_off: bool,
     /// The seven block-entity caches, in the order frame.rs lists them.
     pub caches: [bool; 7],
 }
@@ -334,6 +358,10 @@ pub struct State {
     /// The preset as applied now.
     pub culling_applied: bool,
     pub culling_before: CullingBefore,
+    /// Leaf culling as applied now, and whether Sunset switched Horizon's mode from
+    /// off to hollow (to switch it back).
+    pub leaves_applied: bool,
+    pub leaves_switched: bool,
 }
 
 impl State {
@@ -345,6 +373,8 @@ impl State {
             clock: Instant::now(),
             culling_applied: false,
             culling_before: CullingBefore::default(),
+            leaves_applied: false,
+            leaves_switched: false,
         }
     }
 }
@@ -377,6 +407,8 @@ pub enum Cmd {
     BackgroundFps(u32),
     MinimizedFps(u32),
     Culling(bool),
+    Leaves(bool),
+    Greedy(bool),
     Reset,
     Error(String),
 }
@@ -400,17 +432,25 @@ pub fn parse_cmd(rest: &str) -> Cmd {
         ["culling", v] => parse_bool(v)
             .map(Cmd::Culling)
             .unwrap_or_else(|| Cmd::Error("culling takes on or off".into())),
+        ["leaves", v] => parse_bool(v)
+            .map(Cmd::Leaves)
+            .unwrap_or_else(|| Cmd::Error("leaves takes on or off".into())),
+        ["greedy", v] => parse_bool(v)
+            .map(Cmd::Greedy)
+            .unwrap_or_else(|| Cmd::Error("greedy takes on or off".into())),
         _ => Cmd::Error("unknown command: /sunset help".into()),
     }
 }
 
-pub const HELP: [&str; 7] = [
+pub const HELP: [&str; 9] = [
     "Sunset commands:",
     "  /sunset                     status: workers, stutters, settings",
     "  /sunset governor <auto|off|N>  chunk workers while you play",
     "  /sunset bgfps <N|off>       FPS cap when the window is in the background",
     "  /sunset minfps <N|off>      FPS cap when the window is minimised",
-    "  /sunset culling <on|off>    Horizon's culling and block-entity caches",
+    "  /sunset greedy <on|off>     greedy meshing (from the next start)",
+    "  /sunset leaves <on|off>     hollow leaf culling, across section borders too",
+    "  /sunset culling <on|off>    Horizon's block-entity caches",
     "  /sunset reset               defaults",
 ];
 
@@ -519,7 +559,9 @@ mod tests {
             governor: GovernorMode::Fixed(6),
             background_fps: 15,
             minimized_fps: 0,
-            culling: false,
+            culling: true,
+            leaves: true,
+            greedy: false,
         };
         let entries = s.entries();
         let read = Settings::read(|k| entries.iter().find(|(e, _)| *e == k).map(|(_, v)| v.clone()));
@@ -536,6 +578,8 @@ mod tests {
         assert_eq!(parse_cmd(" bgfps off"), Cmd::BackgroundFps(0));
         assert_eq!(parse_cmd(" minfps 2"), Cmd::MinimizedFps(2));
         assert_eq!(parse_cmd(" culling off"), Cmd::Culling(false));
+        assert_eq!(parse_cmd(" leaves on"), Cmd::Leaves(true));
+        assert_eq!(parse_cmd(" greedy off"), Cmd::Greedy(false));
         assert!(matches!(parse_cmd(" governor 0"), Cmd::Error(_)));
         assert!(matches!(parse_cmd(" bgfps 999"), Cmd::Error(_)));
     }

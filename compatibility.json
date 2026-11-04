@@ -1,9 +1,9 @@
 {
   "game": "26.3",
   "horizon_repository": "https://github.com/horizon-rust/horizon",
-  "horizon_revision": "294448014fba585f8d5d09dd8886f482493b6417",
-  "horizon_nightly": "nightly-2026-11-03-2944480",
+  "horizon_revision": "f40d4df781963ed0a6e1e0fd41bf740f652e2e46",
+  "horizon_note": "Horizon main, 2026-11-04: the first commit with the compact quad layout",
   "horizon_mixins_repository": "https://github.com/horizon-rust/horizon-mixins",
-  "horizon_mixins_revision": "ddd9700b21997c95d95ac6ee5ecafe3830cf622a",
+  "horizon_mixins_revision": "e8cd0aa38cffef49cb2e088ef716baa107148c02",
   "launcher": "0.2.37"
 }
